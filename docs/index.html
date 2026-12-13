@@ -95,7 +95,7 @@ html,body{overflow-x:hidden}
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <div class="wrap">
-<nav aria-label="Primary"><b>playback-gate</b><a href="#run">Run it</a><a href="#holds">How it holds up</a><a href="#flow">Flow</a><a href="#tradeoffs">Trade-offs</a><a href="#bench">Benchmarks</a><a href="https://github.com/gerardrecinto/playback-gate">GitHub</a></nav>
+<nav aria-label="Primary"><b>playback-gate</b><a href="#flow">Live demo</a><a href="#run">Run it</a><a href="#holds">How it holds up</a><a href="#tradeoffs">Trade-offs</a><a href="#bench">Benchmarks</a><a href="https://github.com/gerardrecinto/playback-gate">GitHub</a></nav>
 <main id="main">
 <header class="hero">
 <h1>Who may play what, answered fast and safely.</h1>
@@ -109,6 +109,26 @@ html,body{overflow-x:hidden}
 </div>
 <p class="note">Measured on an Apple M4 with the server and load generator on the same machine, so these are relative numbers, not a capacity claim. Raw output is in <code>docs/</code>.</p>
 </header>
+
+<section id="flow"><h2>Request flow, live</h2><p class="sub">An animation of the behaviors the tests cover: a cold cache key where 100 requests cause one database read, a bounded queue that answers 429 when full, and a flusher that batches. The counters count what you see here. The benchmark numbers are further down.</p>
+<div class="stage">
+<div class="hud" aria-hidden="true"><span>requests <b id="hReq">0</b></span><span>cache hits <b id="hHit">0</b></span><span>db reads <b id="hDb">0</b></span><span>coalesced <b id="hCo">0</b></span><span>429s <b id="hRej" style="color:var(--hi)">0</b></span><span>flush transactions <b id="hTx">0</b></span></div>
+<svg id="scene" viewBox="0 0 980 250" role="img" aria-label="Animated request flow. A client calls the HTTP API. Token requests pass a per-user rate limit and the entitlement cache, which reads SQLite once on a miss, then the signer. Event requests enter a bounded queue that returns 429 when full, and a flusher writes batches to SQLite.">
+<path d="M130 122H170"/><path d="M300 122H320V50H340"/><path d="M460 50H500"/><path d="M650 50H700"/><path d="M810 50H900"/><path d="M575 76V122H860"/><path d="M320 122V196H340"/><path d="M490 196H540"/><path d="M660 196H915V148"/>
+<rect id="nCl" x="10" y="96" width="120" height="52" rx="10"/><text x="28" y="119">Client / edge</text><text class="m" x="28" y="136">player, CDN</text>
+<rect id="nApi" x="170" y="96" width="130" height="52" rx="10"/><text x="188" y="119">HTTP API</text><text class="m" x="188" y="136">limits, timeouts</text>
+<rect id="nRate" x="340" y="24" width="120" height="52" rx="10"/><text x="356" y="47">Rate limit</text><text class="m" x="356" y="64">per user</text>
+<rect id="nCache" x="500" y="24" width="150" height="52" rx="10"/><text x="516" y="47">Entitlement cache</text><text class="m" x="516" y="64">TTL + singleflight</text>
+<rect id="nSign" x="700" y="24" width="110" height="52" rx="10"/><text x="716" y="47">Signer</text><text class="m" x="716" y="64">HMAC, kid</text>
+<rect id="nQ" x="340" y="164" width="150" height="64" rx="10"/><text x="356" y="187">Bounded queue</text><text class="m" id="tQ" x="356" y="204">0/20, then 429</text><rect class="gt" x="356" y="212" width="118" height="6" rx="3"/><rect class="fill" id="qFill" x="356" y="212" width="0" height="6" rx="3"/>
+<rect id="nFl" x="540" y="170" width="120" height="52" rx="10"/><text x="556" y="193">Flusher</text><text class="m" x="556" y="210">batch, retry</text>
+<rect id="nDb" x="860" y="96" width="110" height="52" rx="10"/><text x="878" y="119">SQLite</text><text class="m" x="878" y="136">dead letters</text>
+<text class="m" x="662" y="42" style="font-size:11px">hit</text><text class="m" x="583" y="108" style="font-size:11px">miss</text><text class="m" id="tWait" x="690" y="98" style="font-size:12px"></text><text class="m" x="840" y="42" style="font-size:11px">token</text>
+<g id="pk"></g>
+</svg>
+<div class="ticker" id="ticker" aria-hidden="true"></div>
+<div class="ctl"><button class="btn p" id="bBurst" type="button">Cold key: 100 requests at once</button><button class="btn" id="bFlood" type="button">Slow database: flood events</button><span class="note" id="mnote" style="margin:0"></span><span class="legend"><span><i style="background:var(--acc)"></i>token request</span><span><i style="background:#818cf8"></i>event</span><span><i style="background:var(--med)"></i>batch</span><span><i style="background:var(--hi)"></i>429</span></span></div>
+</div></section>
 
 <section id="run"><h2>Run it</h2><p class="sub">Needs Go and curl. The script starts the server, walks the API once and stops it.</p>
 <pre>git clone https://github.com/gerardrecinto/playback-gate &amp;&amp; cd playback-gate
@@ -144,26 +164,6 @@ playback_tokens_total{outcome=&quot;issued&quot;} 1</pre></section>
 <div class="card"><h3>Honest failures</h3><p>A database error is a <code>503</code>, never a guessed allow or deny.</p></div>
 <div class="card"><h3>Signed tokens, rotatable</h3><p>HMAC-SHA256 with key ids. Rotate keys and old tokens keep verifying until they expire.</p></div>
 <div class="card"><h3>Operable</h3><p>Prometheus latency histograms, queue depth, cache hit rate, dead letters. JSON logs. Graceful shutdown drains the queue.</p></div>
-</div></section>
-
-<section id="flow"><h2>Request flow, live</h2><p class="sub">An animation of the behaviors the tests cover: a cold cache key where 100 requests cause one database read, a bounded queue that answers 429 when full, and a flusher that batches. The counters count what you see here. The benchmark numbers are further down.</p>
-<div class="stage">
-<div class="hud" aria-hidden="true"><span>requests <b id="hReq">0</b></span><span>cache hits <b id="hHit">0</b></span><span>db reads <b id="hDb">0</b></span><span>coalesced <b id="hCo">0</b></span><span>429s <b id="hRej" style="color:var(--hi)">0</b></span><span>flush transactions <b id="hTx">0</b></span></div>
-<svg id="scene" viewBox="0 0 980 250" role="img" aria-label="Animated request flow. A client calls the HTTP API. Token requests pass a per-user rate limit and the entitlement cache, which reads SQLite once on a miss, then the signer. Event requests enter a bounded queue that returns 429 when full, and a flusher writes batches to SQLite.">
-<path d="M130 122H170"/><path d="M300 122H320V50H340"/><path d="M460 50H500"/><path d="M650 50H700"/><path d="M810 50H900"/><path d="M575 76V122H860"/><path d="M320 122V196H340"/><path d="M490 196H540"/><path d="M660 196H915V148"/>
-<rect id="nCl" x="10" y="96" width="120" height="52" rx="10"/><text x="28" y="119">Client / edge</text><text class="m" x="28" y="136">player, CDN</text>
-<rect id="nApi" x="170" y="96" width="130" height="52" rx="10"/><text x="188" y="119">HTTP API</text><text class="m" x="188" y="136">limits, timeouts</text>
-<rect id="nRate" x="340" y="24" width="120" height="52" rx="10"/><text x="356" y="47">Rate limit</text><text class="m" x="356" y="64">per user</text>
-<rect id="nCache" x="500" y="24" width="150" height="52" rx="10"/><text x="516" y="47">Entitlement cache</text><text class="m" x="516" y="64">TTL + singleflight</text>
-<rect id="nSign" x="700" y="24" width="110" height="52" rx="10"/><text x="716" y="47">Signer</text><text class="m" x="716" y="64">HMAC, kid</text>
-<rect id="nQ" x="340" y="164" width="150" height="64" rx="10"/><text x="356" y="187">Bounded queue</text><text class="m" id="tQ" x="356" y="204">0/20, then 429</text><rect class="gt" x="356" y="212" width="118" height="6" rx="3"/><rect class="fill" id="qFill" x="356" y="212" width="0" height="6" rx="3"/>
-<rect id="nFl" x="540" y="170" width="120" height="52" rx="10"/><text x="556" y="193">Flusher</text><text class="m" x="556" y="210">batch, retry</text>
-<rect id="nDb" x="860" y="96" width="110" height="52" rx="10"/><text x="878" y="119">SQLite</text><text class="m" x="878" y="136">dead letters</text>
-<text class="m" x="662" y="42" style="font-size:11px">hit</text><text class="m" x="583" y="108" style="font-size:11px">miss</text><text class="m" id="tWait" x="690" y="98" style="font-size:12px"></text><text class="m" x="840" y="42" style="font-size:11px">token</text>
-<g id="pk"></g>
-</svg>
-<div class="ticker" id="ticker" aria-hidden="true"></div>
-<div class="ctl"><button class="btn p" id="bBurst" type="button">Cold key: 100 requests at once</button><button class="btn" id="bFlood" type="button">Slow database: flood events</button><span class="note" id="mnote" style="margin:0"></span><span class="legend"><span><i style="background:var(--acc)"></i>token request</span><span><i style="background:#818cf8"></i>event</span><span><i style="background:var(--med)"></i>batch</span><span><i style="background:var(--hi)"></i>429</span></span></div>
 </div></section>
 
 <section id="tradeoffs"><h2>Trade-offs, stated</h2><p class="sub">Full text in <a href="https://github.com/gerardrecinto/playback-gate/blob/main/docs/design.md">docs/design.md</a>.</p>
