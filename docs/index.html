@@ -69,6 +69,25 @@ svg path{stroke-dasharray:5 7;animation:flow 1.1s linear infinite}
 svg rect{transition:stroke .3s}svg rect:hover{stroke:var(--acc)}
 .kpi b{font-variant-numeric:tabular-nums}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.rv,pre .ln{opacity:1!important;transform:none!important}h1{color:var(--ink);background:none}}
+
+.stage{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px 14px 12px;overflow:hidden}
+.hud{display:flex;gap:18px;flex-wrap:wrap;font:12px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--mute);padding:2px 4px 8px}
+.hud b{color:var(--ink);font-variant-numeric:tabular-nums;font-weight:600}
+#scene{display:block;width:100%;height:auto}
+#scene .fill{fill:var(--acc);stroke:none;transition:fill .2s}
+#scene .gt{fill:var(--line);stroke:none}
+#pk{filter:drop-shadow(0 0 3px rgba(94,234,212,.55))}
+.pt{fill:var(--acc)}.pe{fill:#818cf8}.pb{fill:var(--med)}.pr{fill:var(--hi)}
+.pop{font-weight:700;animation:rise .9s ease-out forwards}
+@keyframes rise{from{opacity:1;transform:translateY(0)}to{opacity:0;transform:translateY(-18px)}}
+.ticker{min-height:68px;display:flex;flex-direction:column;gap:3px;font:12px ui-monospace,SFMono-Regular,Menlo,monospace;margin-top:6px;color:var(--mute)}
+.ticker div{animation:slide .4s ease-out}.ticker .bad{color:var(--hi)}.ticker .ok{color:var(--ok)}
+@keyframes slide{from{opacity:0;transform:translateX(-14px)}to{opacity:1;transform:none}}
+.ctl{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:10px}
+button.btn{font:inherit;font-weight:600;cursor:pointer;background:var(--panel);color:var(--ink)}
+button.btn:disabled{opacity:.5;cursor:default;transform:none}
+.legend{display:flex;gap:16px;flex-wrap:wrap;color:var(--mute);font-size:13px;margin-left:auto}
+.legend i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px}
 html,body{overflow-x:hidden}
 @media (max-width:720px){table{display:block;overflow-x:auto}.hero::before{inset:-40px 0 auto 0}}
 </style>
@@ -127,18 +146,25 @@ playback_tokens_total{outcome=&quot;issued&quot;} 1</pre></section>
 <div class="card"><h3>Operable</h3><p>Prometheus latency histograms, queue depth, cache hit rate, dead letters. JSON logs. Graceful shutdown drains the queue.</p></div>
 </div></section>
 
-<section id="flow"><h2>Request flow</h2><p class="sub">The token path checks the rate limit, then entitlement, then signs. Events never wait on the database.</p>
-<svg viewBox="0 0 980 230" role="img" aria-label="Client calls the API. The token path goes through a per-user rate limit, the entitlement cache with singleflight, SQLite, and the signer. The event path goes into a bounded queue, a batching flusher, and SQLite, with a dead-letter table for failures.">
-<rect x="10" y="80" width="130" height="56" rx="10"/><text x="30" y="105">Client / edge</text><text class="m" x="30" y="123">player, CDN</text>
-<rect x="200" y="80" width="150" height="56" rx="10"/><text x="220" y="105">HTTP API</text><text class="m" x="220" y="123">limits, timeouts</text>
-<rect x="420" y="14" width="170" height="52" rx="10"/><text x="438" y="37">Rate limit</text><text class="m" x="438" y="55">per user</text>
-<rect x="420" y="84" width="170" height="52" rx="10"/><text x="438" y="107">Entitlement cache</text><text class="m" x="438" y="125">TTL + singleflight</text>
-<rect x="420" y="160" width="170" height="52" rx="10"/><text x="438" y="183">Bounded queue</text><text class="m" x="438" y="201">429 when full</text>
-<rect x="660" y="84" width="140" height="52" rx="10"/><text x="678" y="107">Signer</text><text class="m" x="678" y="125">HMAC, kid</text>
-<rect x="660" y="160" width="140" height="52" rx="10"/><text x="678" y="183">Flusher</text><text class="m" x="678" y="201">batch, retry</text>
-<rect x="840" y="110" width="130" height="56" rx="10"/><text x="858" y="135">SQLite</text><text class="m" x="858" y="153">dead letters</text>
-<path d="M140 108 L200 108M350 100 L420 40M350 108 L420 108M350 116 L420 186M590 108 L660 108M590 186 L660 186M800 186 L840 150M590 110 L840 130"/>
-</svg></section>
+<section id="flow"><h2>Request flow, live</h2><p class="sub">An animation of the behaviors the tests cover: a cold cache key where 100 requests cause one database read, a bounded queue that answers 429 when full, and a flusher that batches. The counters count what you see here. The benchmark numbers are further down.</p>
+<div class="stage">
+<div class="hud" aria-hidden="true"><span>requests <b id="hReq">0</b></span><span>cache hits <b id="hHit">0</b></span><span>db reads <b id="hDb">0</b></span><span>coalesced <b id="hCo">0</b></span><span>429s <b id="hRej" style="color:var(--hi)">0</b></span><span>flush transactions <b id="hTx">0</b></span></div>
+<svg id="scene" viewBox="0 0 980 250" role="img" aria-label="Animated request flow. A client calls the HTTP API. Token requests pass a per-user rate limit and the entitlement cache, which reads SQLite once on a miss, then the signer. Event requests enter a bounded queue that returns 429 when full, and a flusher writes batches to SQLite.">
+<path d="M130 122H170"/><path d="M300 122H320V50H340"/><path d="M460 50H500"/><path d="M650 50H700"/><path d="M810 50H900"/><path d="M575 76V122H860"/><path d="M320 122V196H340"/><path d="M490 196H540"/><path d="M660 196H915V148"/>
+<rect id="nCl" x="10" y="96" width="120" height="52" rx="10"/><text x="28" y="119">Client / edge</text><text class="m" x="28" y="136">player, CDN</text>
+<rect id="nApi" x="170" y="96" width="130" height="52" rx="10"/><text x="188" y="119">HTTP API</text><text class="m" x="188" y="136">limits, timeouts</text>
+<rect id="nRate" x="340" y="24" width="120" height="52" rx="10"/><text x="356" y="47">Rate limit</text><text class="m" x="356" y="64">per user</text>
+<rect id="nCache" x="500" y="24" width="150" height="52" rx="10"/><text x="516" y="47">Entitlement cache</text><text class="m" x="516" y="64">TTL + singleflight</text>
+<rect id="nSign" x="700" y="24" width="110" height="52" rx="10"/><text x="716" y="47">Signer</text><text class="m" x="716" y="64">HMAC, kid</text>
+<rect id="nQ" x="340" y="164" width="150" height="64" rx="10"/><text x="356" y="187">Bounded queue</text><text class="m" id="tQ" x="356" y="204">0/20, then 429</text><rect class="gt" x="356" y="212" width="118" height="6" rx="3"/><rect class="fill" id="qFill" x="356" y="212" width="0" height="6" rx="3"/>
+<rect id="nFl" x="540" y="170" width="120" height="52" rx="10"/><text x="556" y="193">Flusher</text><text class="m" x="556" y="210">batch, retry</text>
+<rect id="nDb" x="860" y="96" width="110" height="52" rx="10"/><text x="878" y="119">SQLite</text><text class="m" x="878" y="136">dead letters</text>
+<text class="m" x="662" y="42" style="font-size:11px">hit</text><text class="m" x="583" y="108" style="font-size:11px">miss</text><text class="m" id="tWait" x="690" y="98" style="font-size:12px"></text><text class="m" x="840" y="42" style="font-size:11px">token</text>
+<g id="pk"></g>
+</svg>
+<div class="ticker" id="ticker" aria-hidden="true"></div>
+<div class="ctl"><button class="btn p" id="bBurst" type="button">Cold key: 100 requests at once</button><button class="btn" id="bFlood" type="button">Slow database: flood events</button><span class="note" id="mnote" style="margin:0"></span><span class="legend"><span><i style="background:var(--acc)"></i>token request</span><span><i style="background:#818cf8"></i>event</span><span><i style="background:var(--med)"></i>batch</span><span><i style="background:var(--hi)"></i>429</span></span></div>
+</div></section>
 
 <section id="tradeoffs"><h2>Trade-offs, stated</h2><p class="sub">Full text in <a href="https://github.com/gerardrecinto/playback-gate/blob/main/docs/design.md">docs/design.md</a>.</p>
 <table><thead><tr><th>Chose</th><th>Instead of</th><th>Costs</th><th>Switch when</th></tr></thead><tbody>
@@ -190,6 +216,66 @@ var io=new IntersectionObserver(function(es){es.forEach(function(e){if(!e.isInte
  e.target.classList.add("in","go");e.target.querySelectorAll("pre").forEach(function(p){p.classList.add("go")});
  e.target.querySelectorAll("[data-count]").forEach(count);io.unobserve(e.target)})},{threshold:.12});
 document.querySelectorAll(".rv,pre").forEach(function(e){io.observe(e)});
+})();
+</script>
+<script>
+(function(){
+var NS="http://www.w3.org/2000/svg",pk=document.getElementById("pk"),$=function(i){return document.getElementById(i)};
+if(matchMedia("(prefers-reduced-motion: reduce)").matches){$("mnote").textContent="Animation is off because your system asks for reduced motion.";$("bBurst").hidden=true;$("bFlood").hidden=true;return}
+var CAP=20,SPD=250,PRE=[575,50];
+var R={tokA:[[130,122],[300,122],[320,122],[320,50],[340,50],[460,50],[500,50],[575,50]],
+hit:[[575,50],[700,50],[810,50],[900,50]],down:[[575,50],[575,122],[860,122]],up:[[860,122],[575,122],[575,50]],
+evA:[[130,122],[320,122]],evB:[[320,122],[320,196],[340,196],[415,196]],rej:[[320,122],[130,122]],
+batch:[[415,196],[490,196],[540,196],[600,196]],batch2:[[600,196],[915,196],[915,148]]};
+var S={req:0,hit:0,db:0,co:0,rej:0,tx:0,q:0,bCold:false,loading:false,every:900,max:10,flood:false},act=[],later=[],parked=[],T=0,last=0,vis=true;
+function pkt(cls,r){var c=document.createElementNS(NS,"circle");c.setAttribute("r",r);c.setAttribute("class",cls);pk.appendChild(c);return{c:c}}
+function run(p,route,done,onPoint,speed){var cum=[0];for(var i=1;i<route.length;i++)cum.push(cum[i-1]+Math.hypot(route[i][0]-route[i-1][0],route[i][1]-route[i-1][1]));
+ p.route=route;p.cum=cum;p.d=0;p.seg=0;p.done=done;p.on=onPoint;p.speed=speed||SPD;pos(p);if(act.indexOf(p)<0)act.push(p)}
+function pos(p){var i=p.seg,a=p.route[i],b=p.route[i+1]||a,l=p.cum[i+1]?p.cum[i+1]-p.cum[i]:1,t=Math.min(1,(p.d-p.cum[i])/l);
+ p.c.setAttribute("cx",a[0]+(b[0]-a[0])*t);p.c.setAttribute("cy",a[1]+(b[1]-a[1])*t)}
+function kill(p){var i=act.indexOf(p);if(i>=0)act.splice(i,1);if(p.c.parentNode)p.c.parentNode.removeChild(p.c)}
+function at(ms,fn){later.push([T+ms,fn])}
+function flash(id){var e=$(id);e.style.stroke="var(--acc)";e.style.strokeWidth="2";at(260,function(){e.style.stroke="";e.style.strokeWidth=""})}
+function pop(txt,x,y){var t=document.createElementNS(NS,"text");t.setAttribute("x",x);t.setAttribute("y",y);t.setAttribute("class","pop");t.style.fill="var(--hi)";t.textContent=txt;$("scene").appendChild(t);at(900,function(){t.remove()})}
+function say(txt,cls){var t=$("ticker"),d=document.createElement("div");d.textContent=txt;if(cls)d.className=cls;t.appendChild(d);while(t.children.length>4)t.removeChild(t.firstChild)}
+function gauge(){$("qFill").setAttribute("width",118*S.q/CAP);$("qFill").style.fill=S.q>=CAP?"var(--hi)":"";$("tQ").textContent=S.q+"/"+CAP+", then 429"}
+function finish(p){run(p,R.hit,function(){kill(p)},function(i){if(i==1)flash("nSign")})}
+function miss(p,after){run(p,R.down,function(){S.db++;flash("nDb");run(p,R.up,function(){if(after)after();finish(p)})})}
+function token(burst){S.req++;var p=pkt("pt",4);
+ run(p,R.tokA,function(){flash("nCache");
+  if(burst&&S.bCold){if(!S.loading){S.loading=true;miss(p,function(){S.bCold=false;S.loading=false;release()})}else park(p);return}
+  if(!burst&&Math.random()<.12){miss(p);return}
+  S.hit++;finish(p)},function(i){if(i==1)flash("nApi");if(i==4)flash("nRate")})}
+function park(p){S.co++;var a=Math.random()*6.283,r=6+Math.random()*16;p.c.setAttribute("cx",PRE[0]+Math.cos(a)*r*2.2);p.c.setAttribute("cy",(PRE[1]+50)+Math.sin(a)*r*.5);p.c.setAttribute("r",3);var k=act.indexOf(p);if(k>=0)act.splice(k,1);parked.push(p);$("tWait").textContent="waiting: "+parked.length}
+function release(){var n=parked.length+1,list=parked;parked=[];$("tWait").textContent="";
+ say("cold key: "+n+" requests, 1 database read","ok");
+ list.forEach(function(q,i){at(i*14,function(){S.hit++;q.c.setAttribute("r",4);run(q,R.hit,function(){kill(q)});});});
+ at(list.length*14+400,function(){$("bBurst").disabled=false})}
+function event(){S.req++;var p=pkt("pe",3.5);
+ run(p,R.evA,function(){flash("nApi");
+  if(S.q>=CAP){S.rej++;p.c.setAttribute("class","pr");pop("429",300,112);if(S.rej%12==1)say("queue full: 429 with Retry-After, latency stays flat","bad");run(p,R.rej,function(){kill(p)})}
+  else{S.q++;gauge();run(p,R.evB,function(){flash("nQ");kill(p)})}})}
+function flush(){if(!S.q)return;var n=Math.min(S.q,S.max);S.q-=n;gauge();var b=pkt("pb",6);b.c.setAttribute("cx",415);b.c.setAttribute("cy",196);
+ run(b,R.batch,function(){flash("nFl");run(b,R.batch2,function(){S.tx++;flash("nDb");say("flush: "+n+" events, 1 transaction");kill(b)})},null,S.flood?150:SPD)}
+$("bBurst").onclick=function(){if(S.bCold||S.loading)return;this.disabled=true;S.bCold=true;say("100 requests for one cold key");for(var i=0;i<100;i++)at(i*18,function(){token(true)})};
+$("bFlood").onclick=function(){if(S.flood)return;var b=this;b.disabled=true;S.flood=true;S.every=2400;S.max=3;say("database slow: flusher falls behind","bad");
+ for(var i=0;i<45;i++)at(i*55,event);
+ at(6000,function(){S.flood=false;S.every=900;S.max=10;say("database recovered: queue drains","ok");b.disabled=false})};
+var nt=300,ne=600,nf=900,hud=0,ids=["hReq","hHit","hDb","hCo","hRej","hTx"],keys=["req","hit","db","co","rej","tx"];
+function frame(ts){requestAnimationFrame(frame);if(!vis||document.hidden){last=0;return}
+ if(!last){last=ts;return}var dt=Math.min(.05,(ts-last)/1000);last=ts;T+=dt*1000;
+ if(T>nt){nt=T+450+Math.random()*250;token(false)}
+ if(T>ne&&!S.flood){ne=T+500+Math.random()*300;event()}
+ if(T>nf){nf=T+S.every;flush()}
+ for(var i=later.length-1;i>=0;i--)if(later[i][0]<=T){var f=later[i][1];later.splice(i,1);f()}
+ var fin=[];act.slice().forEach(function(p){p.d+=p.speed*dt;var end=p.cum[p.cum.length-1];
+  while(p.seg<p.route.length-2&&p.d>=p.cum[p.seg+1]){p.seg++;if(p.on)p.on(p.seg)}
+  if(p.d>=end){fin.push(p)}else pos(p)});
+ fin.forEach(function(p){var d=p.done;p.done=null;var i=act.indexOf(p);if(i>=0)act.splice(i,1);if(d)d(p)});
+ if(T-hud>120){hud=T;ids.forEach(function(id,i){$(id).textContent=S[keys[i]]})}}
+new IntersectionObserver(function(es){vis=es[0].isIntersecting}).observe($("scene"));
+say("replay of the behaviors the tests cover, press a button to stress one");
+requestAnimationFrame(frame);
 })();
 </script>
 </body>
