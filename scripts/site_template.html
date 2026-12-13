@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>playback-gate: entitlements and signed playback tokens in Go</title>
+<meta name="description" content="A Go service for subscription video: entitlement checks with cache and singleflight, signed playback tokens with key rotation, a bounded event queue with retries and dead letters, Prometheus metrics, graceful shutdown.">
+<link rel="canonical" href="https://gerardrecinto.github.io/playback-gate/">
+<meta property="og:title" content="playback-gate">
+<meta property="og:description" content="Go backend for a high-traffic subscription video platform: entitlements, signed tokens, queue with backpressure, metrics.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://gerardrecinto.github.io/playback-gate/">
+<meta name="color-scheme" content="dark light">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareSourceCode","name":"playback-gate","codeRepository":"https://github.com/gerardrecinto/playback-gate","programmingLanguage":"Go","license":"https://opensource.org/licenses/MIT","author":{"@type":"Person","name":"Gerard Recinto","url":"https://github.com/gerardrecinto"}}</script>
+<style>
+:root{--bg:#0b1020;--panel:#121a30;--line:#25304f;--ink:#e8ecf8;--mute:#9aa6c7;--acc:#5eead4;--hi:#fb7185;--med:#fbbf24;--ok:#4ade80;--code:#0a0f1d}
+@media (prefers-color-scheme:light){:root{--bg:#f7f8fc;--panel:#fff;--line:#dfe3ef;--ink:#101828;--mute:#566079;--acc:#0f766e;--hi:#be123c;--med:#a16207;--ok:#15803d;--code:#0f172a}}
+*{box-sizing:border-box}html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+a{color:var(--acc)}a:focus-visible,button:focus-visible{outline:2px solid var(--acc);outline-offset:3px}
+.skip{position:absolute;left:-999px}.skip:focus{left:12px;top:12px;background:var(--panel);padding:8px 12px;z-index:9}
+.wrap{max-width:1040px;margin:0 auto;padding:0 22px}
+nav{display:flex;gap:18px;align-items:center;padding:18px 0;font-size:14px;flex-wrap:wrap}
+nav b{margin-right:auto;font-size:16px;letter-spacing:.2px}nav a{color:var(--mute);text-decoration:none}nav a:hover{color:var(--ink)}
+.hero{padding:44px 0 26px}
+h1{font-size:clamp(30px,5vw,48px);line-height:1.1;margin:0 0 14px;letter-spacing:-.02em}
+.lede{font-size:19px;color:var(--mute);max-width:720px;margin:0 0 22px}
+.cta{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:26px}
+.btn{display:inline-block;padding:10px 16px;border-radius:9px;border:1px solid var(--line);text-decoration:none;color:var(--ink);font-weight:600}
+.btn.p{background:var(--acc);color:#04201c;border-color:var(--acc)}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:8px 0 6px}
+.kpi{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.kpi b{display:block;font-size:30px;line-height:1.1}.kpi span{color:var(--mute);font-size:13px}
+.note{color:var(--mute);font-size:13px;margin:6px 2px 0}
+section{padding:34px 0;border-top:1px solid var(--line)}
+h2{font-size:26px;margin:0 0 6px;letter-spacing:-.01em}.sub{color:var(--mute);margin:0 0 18px;max-width:720px}
+pre{background:var(--code);color:#d6def5;border:1px solid var(--line);border-radius:12px;padding:16px 18px;overflow:auto;font:13px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;margin:0}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92em}
+.hi{color:#fb7185}.md{color:#fbbf24}.lo{color:#93c5fd}.ok{color:#4ade80}.dim{color:#7f8bb0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px}
+.card h3{margin:0 0 6px;font-size:16px}.card p{margin:0;color:var(--mute);font-size:14.5px}
+table{border-collapse:collapse;width:100%;font-size:14.5px;background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--line)}th{color:var(--mute);font-weight:600;font-size:13px}tr:last-child td{border-bottom:0}
+svg text{fill:var(--ink);font:13px system-ui,sans-serif}svg .m{fill:var(--mute)}svg rect{fill:var(--panel);stroke:var(--line)}svg path{stroke:var(--mute);fill:none}
+.tag{display:inline-block;padding:2px 8px;border-radius:99px;border:1px solid var(--line);font-size:12px;color:var(--mute);margin-right:6px}
+footer{padding:30px 0 60px;color:var(--mute);font-size:14px;border-top:1px solid var(--line)}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div class="wrap">
+<nav aria-label="Primary"><b>playback-gate</b><a href="#run">Run it</a><a href="#holds">How it holds up</a><a href="#flow">Flow</a><a href="#tradeoffs">Trade-offs</a><a href="#bench">Benchmarks</a><a href="https://github.com/gerardrecinto/playback-gate">GitHub</a></nav>
+<main id="main">
+<header class="hero">
+<h1>Who may play what, answered fast and safely.</h1>
+<p class="lede">A Go service for a high-traffic subscription video platform. It checks entitlements, issues short-lived signed playback tokens, and ingests playback events through a bounded queue. One command to run, no database to install.</p>
+<div class="cta"><a class="btn p" href="#run">Run the demo</a><a class="btn" href="https://github.com/gerardrecinto/playback-gate">View source</a><a class="btn" href="https://github.com/gerardrecinto/playback-gate/blob/main/docs/design.md">Read the trade-offs</a></div>
+<div class="kpis" role="list">
+<div class="kpi" role="listitem"><b>{{rps}}</b><span>requests per second, mixed load, one laptop</span></div>
+<div class="kpi" role="listitem"><b>&lt; 4 ms</b><span>p99 latency in those runs</span></div>
+<div class="kpi" role="listitem"><b>100 &rarr; 1</b><span>concurrent cache misses, database reads (tested)</span></div>
+<div class="kpi" role="listitem"><b>0</b><span>errors and dead letters across three runs</span></div>
+</div>
+<p class="note">Measured on an Apple M4 with the server and load generator on the same machine, so these are relative numbers, not a capacity claim. Raw output is in <code>docs/</code>.</p>
+</header>
+
+<section id="run"><h2>Run it</h2><p class="sub">Needs Go and curl. The script starts the server, walks the API once and stops it.</p>
+<pre>git clone https://github.com/gerardrecinto/playback-gate &amp;&amp; cd playback-gate
+bash quickstart.sh</pre>
+<p class="sub" style="margin-top:14px">Real output:</p>
+<pre>{{quickstart}}</pre></section>
+
+<section id="holds"><h2>How it holds up</h2><p class="sub">Each behavior has a test, and the design notes say what it costs.</p>
+<div class="grid">
+<div class="card"><h3>Read-heavy by design</h3><p>TTL cache plus singleflight. A hot title expiring does not send every request to the database.</p></div>
+<div class="card"><h3>Backpressure, not slowdown</h3><p>Bounded queue. When full the API answers <code>429</code> with <code>Retry-After</code> instead of letting latency grow.</p></div>
+<div class="card"><h3>Writes in batches</h3><p>One flusher turns many events into few transactions, retries with jittered backoff, then dead-letters.</p></div>
+<div class="card"><h3>Honest failures</h3><p>A database error is a <code>503</code>, never a guessed allow or deny.</p></div>
+<div class="card"><h3>Signed tokens, rotatable</h3><p>HMAC-SHA256 with key ids. Rotate keys and old tokens keep verifying until they expire.</p></div>
+<div class="card"><h3>Operable</h3><p>Prometheus latency histograms, queue depth, cache hit rate, dead letters. JSON logs. Graceful shutdown drains the queue.</p></div>
+</div></section>
+
+<section id="flow"><h2>Request flow</h2><p class="sub">The token path checks the rate limit, then entitlement, then signs. Events never wait on the database.</p>
+<svg viewBox="0 0 980 230" role="img" aria-label="Client calls the API. The token path goes through a per-user rate limit, the entitlement cache with singleflight, SQLite, and the signer. The event path goes into a bounded queue, a batching flusher, and SQLite, with a dead-letter table for failures.">
+<rect x="10" y="80" width="130" height="56" rx="10"/><text x="30" y="105">Client / edge</text><text class="m" x="30" y="123">player, CDN</text>
+<rect x="200" y="80" width="150" height="56" rx="10"/><text x="220" y="105">HTTP API</text><text class="m" x="220" y="123">limits, timeouts</text>
+<rect x="420" y="14" width="170" height="52" rx="10"/><text x="438" y="37">Rate limit</text><text class="m" x="438" y="55">per user</text>
+<rect x="420" y="84" width="170" height="52" rx="10"/><text x="438" y="107">Entitlement cache</text><text class="m" x="438" y="125">TTL + singleflight</text>
+<rect x="420" y="160" width="170" height="52" rx="10"/><text x="438" y="183">Bounded queue</text><text class="m" x="438" y="201">429 when full</text>
+<rect x="660" y="84" width="140" height="52" rx="10"/><text x="678" y="107">Signer</text><text class="m" x="678" y="125">HMAC, kid</text>
+<rect x="660" y="160" width="140" height="52" rx="10"/><text x="678" y="183">Flusher</text><text class="m" x="678" y="201">batch, retry</text>
+<rect x="840" y="110" width="130" height="56" rx="10"/><text x="858" y="135">SQLite</text><text class="m" x="858" y="153">dead letters</text>
+<path d="M140 108 L200 108M350 100 L420 40M350 108 L420 108M350 116 L420 186M590 108 L660 108M590 186 L660 186M800 186 L840 150M590 110 L840 130"/>
+</svg></section>
+
+<section id="tradeoffs"><h2>Trade-offs, stated</h2><p class="sub">Full text in <a href="https://github.com/gerardrecinto/playback-gate/blob/main/docs/design.md">docs/design.md</a>.</p>
+<table><thead><tr><th>Chose</th><th>Instead of</th><th>Costs</th><th>Switch when</th></tr></thead><tbody>
+<tr><td>In-process queue</td><td>Kafka or SQS</td><td>A hard crash loses unflushed events</td><td>Events cannot be lost</td></tr>
+<tr><td>SQLite behind an interface</td><td>Postgres</td><td>One node, one writer</td><td>More than one instance shares state</td></tr>
+<tr><td>Per-instance cache, 30 s TTL</td><td>Shared cache</td><td>A revoked plan can play for up to 30 s on other instances</td><td>That window is too long</td></tr>
+<tr><td>HMAC tokens</td><td>Asymmetric JWT</td><td>Verifiers can also mint</td><td>Untrusted parties verify</td></tr>
+</tbody></table></section>
+
+<section id="bench"><h2>Benchmarks</h2><p class="sub">Copied from the files in <code>docs/</code>. A bug in my first load generator (unread response bodies exhausted local ports) gave 3k req/s until I fixed it; the numbers below are after the fix.</p>
+<pre>{{bench}}</pre></section>
+
+<section><h2>What is verified</h2>
+<table><tbody>
+<tr><td><span class="tag">ran</span></td><td><code>go test -race ./...</code>, <code>go vet</code>, the quickstart, three load runs, and a Docker build with a <code>/healthz</code> check inside the container.</td></tr>
+<tr><td><span class="tag">not run</span></td><td>The GitLab pipeline has not run on a live GitLab runner. It is valid YAML and mirrors the GitHub workflow.</td></tr>
+<tr><td><span class="tag">not built</span></td><td>Multi-instance cache invalidation and a durable queue. Both are named in the design notes as the next step.</td></tr>
+</tbody></table></section>
+</main>
+<footer>Built by <a href="https://github.com/gerardrecinto">Gerard Recinto</a>. MIT licensed.</footer>
+</div>
+</body>
+</html>

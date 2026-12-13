@@ -1,0 +1,22 @@
+
+$ register a premium title and a standard subscriber
+204
+204
+
+$ can alice play film-1? (standard plan, premium title)
+{"allowed":false,"reason":"plan_too_low"}
+
+$ upgrade alice, then ask for a playback token
+204
+token: v1.k1.eyJ1IjoiYWxpY2UiLCJ0IjoiZmlsbS0xIiwiZXhwIj...
+
+$ verify the token (what a CDN edge would call)
+{"u":"alice","t":"film-1","exp":1797147948}
+
+$ send a playback event, then read metrics
+202
+entitlement_cache_lookups_total{result="hit"} 1
+entitlement_cache_lookups_total{result="miss"} 3
+events_flushed_total 1
+events_ingest_total{outcome="accepted"} 1
+playback_tokens_total{outcome="issued"} 1

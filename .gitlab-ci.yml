@@ -1,0 +1,33 @@
+include:
+  - template: Security/SAST.gitlab-ci.yml
+  - template: Security/Secret-Detection.gitlab-ci.yml
+
+stages: [test, build]
+
+variables:
+  CGO_ENABLED: "0"
+
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+test:
+  stage: test
+  image: golang:1.26
+  script:
+    - test -z "$(gofmt -l .)"
+    - go vet ./...
+    - go test -race -coverprofile=cover.out ./internal/...
+    - go tool cover -func=cover.out | tail -1
+    - bash quickstart.sh
+  coverage: '/total:\s+\(statements\)\s+(\d+\.\d+)%/'
+
+build:
+  stage: build
+  image: golang:1.26
+  script:
+    - go build -trimpath -ldflags="-s -w" -o playback-gate ./cmd/playback-gate
+  artifacts:
+    paths: [playback-gate]
+    expire_in: 7 days

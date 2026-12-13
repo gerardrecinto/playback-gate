@@ -1,0 +1,11 @@
+Load test, 3 consecutive runs, same server process. Reproduce: see "Benchmarks" in the README.
+Machine: Apple M4, 10 cores, macOS, native arm64 binaries. Server and load generator on the same
+machine over loopback, 64 workers, 90% GET /v1/entitlements, 10% POST /v1/events, 8 s each, 1000 users.
+The machine was also running unrelated background work (load average 9 to 12).
+
+run 1: 633074 requests, 79082 req/s, p50 707us  p95 1.77ms  p99 3.20ms  max 33.4ms  errors 0
+run 2: 584370 requests, 73016 req/s, p50 760us  p95 1.96ms  p99 3.45ms  max 24.5ms  errors 0
+run 3: 571162 requests, 71327 req/s, p50 763us  p95 2.04ms  p99 3.80ms  max 45.2ms  errors 0
+
+After the three runs, from /metrics: events_ingest_total{accepted} = 179187, events_flushed_total = 179187,
+events_dead_letters_total = 0, events_flush_retries_total = 0.
